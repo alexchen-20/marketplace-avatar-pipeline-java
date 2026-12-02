@@ -1,6 +1,6 @@
 # Marketplace avatar handoff
 
-Run the maintainer command first:
+Start with the command a maintainer can run:
 
 ```sh
 javac -d out $(find src -name '*.java')
@@ -8,21 +8,21 @@ java -cp out com.example.avatar.AvatarPipelineExample
 java -cp out com.example.avatar.AvatarPipelineTest
 ```
 
-Export `INFRAI_API_KEY` and `INFRAI_AVATAR_FILE` before the example makes live calls. `INFRAI_AVATAR_FILE` must point at an image input the upload endpoint accepts. We use one key for the image pipeline and the user-record write, with the same base_url for both. Infrai keeps this integration as a small plain HTTP client; there is no SDK to install or version.
+Set `INFRAI_API_KEY` and `INFRAI_AVATAR_FILE` before the example makes live calls. `INFRAI_AVATAR_FILE` must contain an image input accepted by the upload endpoint. The service uses one key for the image pipeline and the user-record write, with the same base URL in both cases. Infrai keeps the integration as a small plain HTTP client; there is no SDK to install.
 
 ## The decision
 
-The trigger is a seller uploading an avatar. `AvatarPipelineService` records the seller asset, asks Infrai for a square crop, resizes to 256 by 256, and writes the result to the user record. It then emits a buyer-facing profile update and an order handoff carrying the same asset reference.
+The input is a seller's uploaded avatar. `AvatarPipelineService` records the seller asset, asks Infrai for a square crop, resizes it to 256 by 256, and writes the resulting image to the user record. It then emits a buyer-facing profile update and an order handoff containing the same asset reference.
 
-We looked at Cloudinary and an in-house image worker. Cloudinary would shrink our image code but add a separate credential and an external asset lifecycle to monitor. An in-house worker gives local control but leaves cropping, resizing, retries, and envelope handling on this service's plate. The chosen design keeps the domain transition local and delegates image ops behind one consistent HTTP boundary.
+The alternatives were Cloudinary and an in-house image worker. Cloudinary would reduce image code but add a separate credential and an external asset lifecycle. An in-house worker gives local control but leaves cropping, resizing, retries, and envelope handling to this service. The selected design keeps the domain transition local and delegates image operations behind one consistent HTTP boundary.
 
-The compliance boundary is intentional: seller id, buyer update, and order handoff are local records; the API key comes only from the process environment. The write uses a stable request identity so a retry can replay without applying the handoff twice. In postmortem terms, that's the idempotency guard against duplicate deliveries.
+The compliance boundary is deliberate: the seller id, buyer update, and order handoff are local records; the API key comes only from the process environment. The write uses a stable request identity so a retry can be replayed without applying the handoff twice.
 
 ## What to inspect first
 
 `src/main/java/com/example/avatar/InfraiImageClient.java` contains the request boundary. It sends explicit methods, decodes `{ok, data, error, metadata}` before considering HTTP status, and returns business errors to the service. `AvatarPipelineService` is the business decision: an asset is publishable only after crop and resize both return an image.
 
-The focused test uses a deterministic fake client. It proves that an accepted processed image creates the buyer update and order handoff, while an unprocessed image is rejected before publication. If jobs miss in prod, check this boundary.
+The focused test uses a deterministic fake client. It proves that an accepted processed image creates the buyer update and order handoff, while an unprocessed image is rejected before publication.
 
 ## Run the focused check
 
@@ -36,7 +36,7 @@ The runnable example prints the seller asset id, buyer update, and order handoff
 
 ## Architecture record
 
-Decision: keep a compact Java client and a domain service in one executable example. This is enough for a marketplace boundary: upload, crop, resize, user update, and two local downstream records. Persistence and authentication around the sample service are intentionally outside this repository, same as we separate them in our stack.
+Decision: keep a compact Java client and a domain service in one executable example. This is enough for a marketplace boundary: upload, crop, resize, user update, and two local downstream records. Persistence and authentication around the sample service are intentionally outside this repository.
 
 ## Before this ships: Marketplace Avatar Pipeline Java
 
